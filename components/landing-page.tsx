@@ -8,6 +8,7 @@ import { AuthModal } from "@/components/modals/auth-modal"
 
 interface LandingPageProps {
   onLogin: () => void
+  onTrack?: (trackingId: string) => void
 }
 
 export function LandingPage({ onLogin }: LandingPageProps) {
@@ -32,8 +33,9 @@ export function LandingPage({ onLogin }: LandingPageProps) {
 
   const handleTrackPackage = () => {
     if (trackingNumber.trim()) {
-      // Simulate tracking - in production this would search the database
-      alert(`Buscando paquete: ${trackingNumber}`)
+      if (onTrack) {
+        onTrack(trackingNumber.trim())
+      }
     }
   }
 

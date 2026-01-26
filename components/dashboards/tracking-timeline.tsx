@@ -11,6 +11,8 @@ import {
   Clock,
   Truck,
 } from "lucide-react"
+import { useEffect, useState } from "react"
+import { packageService, type ShipmentPackage, type PackageStatus } from "@/lib/packageService"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -21,93 +23,58 @@ interface TrackingTimelineProps {
   onBack: () => void
 }
 
-const timelineSteps = [
-  {
-    id: 1,
-    title: "Pre-alertado",
-    description: "Paquete registrado en el sistema",
-    icon: Package,
-    date: "10 Ene, 2024",
-    time: "09:30 AM",
-    status: "completed",
-    location: "En línea",
-  },
-  {
-    id: 2,
-    title: "En Bodega Miami",
-    description: "Paquete recibido en instalaciones de Miami",
-    icon: Warehouse,
-    date: "12 Ene, 2024",
-    time: "02:15 PM",
-    status: "completed",
-    location: "Miami, FL",
-  },
-  {
-    id: 3,
-    title: "En Tránsito",
-    description: "Salió de Miami - En camino a Ecuador",
-    icon: Plane,
-    date: "15 Ene, 2024",
-    time: "11:00 AM",
-    status: "completed",
-    location: "En vuelo",
-  },
-  {
-    id: 4,
-    title: "En Aduana",
-    description: "Procesando en aduana de Ecuador",
-    icon: Shield,
-    date: "17 Ene, 2024",
-    time: "08:45 AM",
-    status: "current",
-    location: "Guayaquil, EC",
-  },
-  {
-    id: 5,
-    title: "En Centro de Distribución",
-    description: "Procesando en centro de distribución local",
-    icon: Building2,
-    date: "Pendiente",
-    time: "",
-    status: "pending",
-    location: "Quito, EC",
-  },
-  {
-    id: 6,
-    title: "En Ruta",
-    description: "Paquete en camino al destinatario",
-    icon: Truck,
-    date: "Pendiente",
-    time: "",
-    status: "pending",
-    location: "En ruta",
-  },
-  {
-    id: 7,
-    title: "Entregado",
-    description: "Paquete entregado al destinatario",
-    icon: CheckCircle2,
-    date: "Pendiente",
-    time: "",
-    status: "pending",
-    location: "Destino final",
-  },
+const canonicalSteps: { key: PackageStatus; title: string; description: string }[] = [
+  { key: 'registered', title: 'Registrado', description: 'Paquete registrado en el sistema' },
+  { key: 'in_transit', title: 'En Tránsito', description: 'Paquete en tránsito hacia depósito' },
+  { key: 'bodega_miami', title: 'En Bodega Miami', description: 'Paquete recibido en bodega de Miami' },
+  { key: 'paid', title: 'Pagado', description: 'Pago registrado para el envío' },
+  { key: 'enviado', title: 'Enviado a destino', description: 'Paquete enviado hacia destino final' },
+  { key: 'entregado', title: 'Entregado', description: 'Paquete entregado al destinatario' },
 ]
 
-const packageDetails = {
-  description: "Electrónicos - Pedido Amazon",
-  weight: "2.5 kg",
-  dimensions: "30 x 20 x 15 cm",
-  declaredValue: "$150.00",
-  estimatedDelivery: "20 Ene, 2024",
-  customer: "Juan Pérez",
-  shippingMethod: "Carga Aérea - Estándar",
-}
-
 export function TrackingTimeline({ trackingId, onBack }: TrackingTimelineProps) {
-  const currentStepIndex = timelineSteps.findIndex(
-    (step) => step.status === "current"
-  )
+  const [pkg, setPkg] = useState<ShipmentPackage | null>(null)
+
+  useEffect(() => {
+    const existing = packageService.getById(trackingId)
+    setPkg(existing)
+
+    const unsub = packageService.subscribe((payload) => {
+      if (payload.id === trackingId) {
+        const updated = packageService.getById(trackingId)
+        setPkg(updated)
+      }
+    })
+
+    return () => unsub()
+  }, [trackingId])
+
+  const currentIndex = pkg
+    ? canonicalSteps.findIndex((s) => s.key === pkg.status)
+    : 0
+
+  const timelineSteps = canonicalSteps.map((s, idx) => ({
+    id: idx + 1,
+    title: s.title,
+    description: s.description,
+    icon: idx === 2 ? Warehouse : idx === 1 ? Plane : idx === 5 ? CheckCircle2 : Package,
+    date: pkg ? 'Pendiente' : 'Pendiente',
+    time: '',
+    status: idx < currentIndex ? 'completed' : idx === currentIndex ? 'current' : 'pending',
+    location: idx === 2 ? 'Miami, FL' : idx === 1 ? 'En tránsito' : '—',
+  }))
+
+  const packageDetails = {
+    description: pkg?.description ?? 'Sin información',
+    weight: pkg?.weight ?? 'N/A',
+    dimensions: 'N/D',
+    declaredValue: 'N/D',
+    estimatedDelivery: 'Pendiente',
+    customer: 'Cliente',
+    shippingMethod: 'Estándar',
+  }
+
+  const currentStepIndex = timelineSteps.findIndex((step) => step.status === 'current')
 
   return (
     <div className="space-y-6">
@@ -143,9 +110,9 @@ export function TrackingTimeline({ trackingId, onBack }: TrackingTimelineProps) 
           <CardContent>
             <div className="relative">
               {timelineSteps.map((step, index) => {
-                const isCompleted = step.status === "completed"
-                const isCurrent = step.status === "current"
-                const isPending = step.status === "pending"
+                const isCompleted = step.status === 'completed'
+                const isCurrent = step.status === 'current'
+                const isPending = step.status === 'pending'
                 const isLast = index === timelineSteps.length - 1
 
                 return (
@@ -154,9 +121,7 @@ export function TrackingTimeline({ trackingId, onBack }: TrackingTimelineProps) 
                     {!isLast && (
                       <div
                         className={`absolute left-5 top-10 h-[calc(100%-2rem)] w-0.5 ${
-                          isCompleted || isCurrent
-                            ? "bg-primary"
-                            : "bg-border"
+                          isCompleted || isCurrent ? 'bg-primary' : 'bg-border'
                         }`}
                       />
                     )}
@@ -165,10 +130,10 @@ export function TrackingTimeline({ trackingId, onBack }: TrackingTimelineProps) 
                     <div
                       className={`relative z-10 flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${
                         isCompleted
-                          ? "bg-primary text-primary-foreground"
+                          ? 'bg-primary text-primary-foreground'
                           : isCurrent
-                            ? "bg-accent text-accent-foreground ring-4 ring-accent/30"
-                            : "bg-muted text-muted-foreground"
+                          ? 'bg-accent text-accent-foreground ring-4 ring-accent/30'
+                          : 'bg-muted text-muted-foreground'
                       }`}
                     >
                       <step.icon className="h-5 w-5" />
@@ -177,25 +142,13 @@ export function TrackingTimeline({ trackingId, onBack }: TrackingTimelineProps) 
                     {/* Content */}
                     <div className="flex-1 pt-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <h3
-                          className={`font-semibold ${
-                            isPending ? "text-muted-foreground" : ""
-                          }`}
-                        >
+                        <h3 className={`font-semibold ${isPending ? 'text-muted-foreground' : ''}`}>
                           {step.title}
                         </h3>
-                        {isCurrent && (
-                          <Badge className="bg-accent text-accent-foreground">
-                            Actual
-                          </Badge>
-                        )}
-                        {isCompleted && (
-                          <CheckCircle2 className="h-4 w-4 text-success" />
-                        )}
+                        {isCurrent && <Badge className="bg-accent text-accent-foreground">Actual</Badge>}
+                        {isCompleted && <CheckCircle2 className="h-4 w-4 text-success" />}
                       </div>
-                      <p className="text-sm text-muted-foreground mt-1">
-                        {step.description}
-                      </p>
+                      <p className="text-sm text-muted-foreground mt-1">{step.description}</p>
                       <div className="mt-2 flex flex-wrap gap-4 text-xs text-muted-foreground">
                         <span className="flex items-center gap-1">
                           <Clock className="h-3 w-3" />

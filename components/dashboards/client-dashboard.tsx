@@ -23,6 +23,10 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { PreAlertModal } from "@/components/modals/pre-alert-modal"
+import { PaymentButton } from "@/components/payment/PaymentButton"
+import { bankDataManager } from "@/data/mockBankData"
+import { useEffect } from "react"
+import { packageService, type ShipmentPackage } from "@/lib/packageService"
 
 interface ClientDashboardProps {
   onViewTracking: (trackingId: string) => void
@@ -59,70 +63,34 @@ const summaryCards = [
   },
 ]
 
-const importPackages = [
-  {
-    id: "TRK-2024-001234",
-    description: "Electrónicos - Amazon",
-    weight: "2.5 kg",
-    status: "En Miami",
-    statusColor: "bg-primary",
-  },
-  {
-    id: "TRK-2024-001235",
-    description: "Ropa - Shein",
-    weight: "1.2 kg",
-    status: "En Tránsito",
-    statusColor: "bg-accent",
-  },
-  {
-    id: "TRK-2024-001236",
-    description: "Libros - Amazon",
-    weight: "3.8 kg",
-    status: "Listo",
-    statusColor: "bg-success",
-  },
-  {
-    id: "TRK-2024-001237",
-    description: "Suplementos - iHerb",
-    weight: "0.8 kg",
-    status: "Aduana",
-    statusColor: "bg-warning",
-  },
-  {
-    id: "TRK-2024-001238",
-    description: "Accesorios Tech",
-    weight: "1.5 kg",
-    status: "Listo",
-    statusColor: "bg-success",
-  },
-]
-
-const nationalShipments = [
-  {
-    id: "NAT-2024-005678",
-    description: "Documentos - Quito",
-    weight: "0.3 kg",
-    status: "Entregado",
-    statusColor: "bg-success",
-  },
-  {
-    id: "NAT-2024-005679",
-    description: "Paquete - Guayaquil",
-    weight: "2.1 kg",
-    status: "En Tránsito",
-    statusColor: "bg-accent",
-  },
-  {
-    id: "NAT-2024-005680",
-    description: "Frágil - Cuenca",
-    weight: "4.5 kg",
-    status: "Procesando",
-    statusColor: "bg-primary",
-  },
-]
+// We'll source packages from packageService to keep operator/client in sync
+// Client will split into import vs national by prefix
+const splitPackages = (all: ShipmentPackage[]) => {
+  const imports = all.filter((p) => p.id.startsWith('TRK'))
+  const nationals = all.filter((p) => p.id.startsWith('NAT'))
+  return { imports, nationals }
+}
 
 export function ClientDashboard({ onViewTracking }: ClientDashboardProps) {
   const [isPreAlertOpen, setIsPreAlertOpen] = useState(false)
+  const [importPackages, setImportPackages] = useState<ShipmentPackage[]>([])
+  const [nationalShipments, setNationalShipments] = useState<ShipmentPackage[]>([])
+
+  useEffect(() => {
+    const all = packageService.getAll()
+    const { imports, nationals } = splitPackages(all)
+    setImportPackages(imports)
+    setNationalShipments(nationals)
+
+    const unsub = packageService.subscribe(() => {
+      const updated = packageService.getAll()
+      const { imports: i2, nationals: n2 } = splitPackages(updated)
+      setImportPackages(i2)
+      setNationalShipments(n2)
+    })
+
+    return () => unsub()
+  }, [])
 
   return (
     <div className="space-y-6">
@@ -166,7 +134,22 @@ export function ClientDashboard({ onViewTracking }: ClientDashboardProps) {
         <TabsContent value="imports">
           <Card>
             <CardHeader>
-              <CardTitle className="text-lg">Importaciones Internacionales</CardTitle>
+                  <div className="flex items-center justify-between w-full">
+                    <CardTitle className="text-lg">Importaciones Internacionales</CardTitle>
+                    {/* Pagar Todo para importaciones */}
+                    <PaymentButton
+                      amount={importPackages
+                        .filter((p) => p.status === 'bodega_miami')
+                        .reduce((sum, p) => {
+                          const w = parseFloat(String(p.weight).replace(/[^0-9.]/g, '')) || 0
+                          return sum + bankDataManager.calculateShippingCost(w, 'standard')
+                        }, 0)}
+                      description="Pagar Todo"
+                      shipmentIds={importPackages.filter((p) => p.status === 'bodega_miami').map((p) => p.id)}
+                      shipmentCount={importPackages.filter((p) => p.status === 'bodega_miami').length}
+                      className="ml-4"
+                    />
+                  </div>
             </CardHeader>
             <CardContent>
               <Table>
@@ -188,12 +171,9 @@ export function ClientDashboard({ onViewTracking }: ClientDashboardProps) {
                       <TableCell>{pkg.description}</TableCell>
                       <TableCell>{pkg.weight}</TableCell>
                       <TableCell>
-                        <Badge
-                          variant="secondary"
-                          className={`${pkg.statusColor} text-white`}
-                        >
-                          {pkg.status}
-                        </Badge>
+                          <Badge variant="secondary" className={`text-white`}>
+                            {pkg.status}
+                          </Badge>
                       </TableCell>
                       <TableCell className="text-right">
                         <div className="flex justify-end gap-2">
@@ -205,12 +185,18 @@ export function ClientDashboard({ onViewTracking }: ClientDashboardProps) {
                             <Eye className="mr-1 h-3 w-3" />
                             Rastrear
                           </Button>
-                          {pkg.status === "Listo" && (
-                            <Button size="sm" className="bg-success hover:bg-success/90">
-                              <CreditCard className="mr-1 h-3 w-3" />
-                              Pagar
-                            </Button>
-                          )}
+                          {/* Payment only available when package is in 'bodega_miami' */}
+                          <PaymentButton
+                            amount={bankDataManager.calculateShippingCost(
+                              parseFloat(String(pkg.weight).replace(/[^0-9.]/g, "")) || 0,
+                              'standard'
+                            )}
+                            description="Pagar"
+                            shipmentIds={[pkg.id]}
+                            shipmentCount={1}
+                            className="px-3 py-1 text-xs"
+                            disabled={pkg.status !== 'bodega_miami'}
+                          />
                         </div>
                       </TableCell>
                     </TableRow>
@@ -224,7 +210,22 @@ export function ClientDashboard({ onViewTracking }: ClientDashboardProps) {
         <TabsContent value="national">
           <Card>
             <CardHeader>
-              <CardTitle className="text-lg">Envíos Nacionales</CardTitle>
+              <div className="flex items-center justify-between w-full">
+                <CardTitle className="text-lg">Envíos Nacionales</CardTitle>
+                {/* Pagar Todo para nacionales (calcula solo si hay status 'Listo') */}
+                <PaymentButton
+                  amount={nationalShipments
+                    .filter((p) => p.status === 'bodega_miami')
+                    .reduce((sum, p) => {
+                      const w = parseFloat(String(p.weight).replace(/[^0-9.]/g, '')) || 0
+                      return sum + bankDataManager.calculateShippingCost(w, 'standard')
+                    }, 0)}
+                  description="Pagar Todo"
+                  shipmentIds={nationalShipments.filter((p) => p.status === 'bodega_miami').map((p) => p.id)}
+                  shipmentCount={nationalShipments.filter((p) => p.status === 'bodega_miami').length}
+                  className="ml-4"
+                />
+              </div>
             </CardHeader>
             <CardContent>
               <Table>
@@ -246,22 +247,32 @@ export function ClientDashboard({ onViewTracking }: ClientDashboardProps) {
                       <TableCell>{pkg.description}</TableCell>
                       <TableCell>{pkg.weight}</TableCell>
                       <TableCell>
-                        <Badge
-                          variant="secondary"
-                          className={`${pkg.statusColor} text-white`}
-                        >
-                          {pkg.status}
-                        </Badge>
+                          <Badge variant="secondary" className={`text-white`}>
+                            {pkg.status}
+                          </Badge>
                       </TableCell>
                       <TableCell className="text-right">
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => onViewTracking(pkg.id)}
-                        >
-                          <Eye className="mr-1 h-3 w-3" />
-                          Rastrear
-                        </Button>
+                        <div className="flex justify-end gap-2">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => onViewTracking(pkg.id)}
+                          >
+                            <Eye className="mr-1 h-3 w-3" />
+                            Rastrear
+                          </Button>
+                          <PaymentButton
+                            amount={bankDataManager.calculateShippingCost(
+                              parseFloat(String(pkg.weight).replace(/[^0-9.]/g, "")) || 0,
+                              'standard'
+                            )}
+                            description="Pagar"
+                            shipmentIds={[pkg.id]}
+                            shipmentCount={1}
+                            className="px-3 py-1 text-xs"
+                            disabled={pkg.status !== 'bodega_miami'}
+                          />
+                        </div>
                       </TableCell>
                     </TableRow>
                   ))}

@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useState, useEffect } from "react"
 import {
   Search,
   Package,
@@ -26,6 +26,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import { packageService, type PackageStatus } from "@/lib/packageService"
 
 interface PackageInfo {
   trackingId: string
@@ -61,15 +62,24 @@ export function OperatorDashboard() {
 
   const handleSearch = () => {
     if (trackingNumber) {
-      // Simulated package lookup
-      setPackageFound({
-        trackingId: trackingNumber || "TRK-2024-001234",
-        description: "Electrónicos - Pedido Amazon",
-        customer: "Juan Pérez",
-        prealerted: true,
-      })
+      const found = packageService.getById(trackingNumber)
+      if (found) {
+        setPackageFound({
+          trackingId: found.id,
+          description: found.description,
+          customer: 'Cliente',
+          prealerted: true,
+        })
+      } else {
+        setPackageFound(null)
+      }
     }
   }
+
+  // Load and subscribe to package updates
+  useEffect(() => {
+    // nothing for now, subscription could populate search autocomplete
+  }, [])
 
   const calculateCategory = () => {
     const weightNum = parseFloat(weight) || 0
@@ -96,13 +106,16 @@ export function OperatorDashboard() {
 
   const handleStatusUpdate = () => {
     if (statusTrackingNumber && selectedStatus) {
-      // Simulate status update
-      setStatusUpdateSuccess(true)
-      setTimeout(() => {
-        setStatusUpdateSuccess(false)
-        setStatusTrackingNumber("")
-        setSelectedStatus("")
-      }, 2000)
+      // Persist status update via packageService
+      const updated = packageService.updateStatus(statusTrackingNumber, selectedStatus as any)
+      if (updated) {
+        setStatusUpdateSuccess(true)
+        setTimeout(() => {
+          setStatusUpdateSuccess(false)
+          setStatusTrackingNumber("")
+          setSelectedStatus("")
+        }, 1500)
+      }
     }
   }
 
